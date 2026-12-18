@@ -1230,41 +1230,6 @@ body.cart-open .cart-drawer { transform: none; visibility: visible; }
     </div>
   </section>
 
-  <!-- ============ 评价模块 ============ -->
-  <section class="reviews" id="reviews" aria-labelledby="reviewTitle">
-    <div class="container">
-      <div class="section-head">
-        <div>
-          <div class="eyebrow">REAL MOMENTS</div>
-          <h2 id="reviewTitle">真实买家评价</h2>
-          <p class="section-sub">看看她们收到之后，怎么晒图、怎么写追评。</p>
-        </div>
-        <div class="head-aside">近 30 天好评率 <b style="color:#2E9775">98.6%</b></div>
-      </div>
-      <div class="reviews-layout">
-        <div class="review-summary">
-          <div class="summary-top">
-            <div class="big-score">4.9</div>
-            <div>
-              <div class="summary-stars stars lg" aria-label="平均评分 4.9 分">
-                <svg class="icon fill"><use href="#i-star"></use></svg><svg class="icon fill"><use href="#i-star"></use></svg><svg class="icon fill"><use href="#i-star"></use></svg><svg class="icon fill"><use href="#i-star"></use></svg><svg class="icon fill"><use href="#i-star"></use></svg>
-              </div>
-              <div class="summary-label">来自 <b id="reviewTotal">1,186</b> 条真实评价</div>
-            </div>
-          </div>
-          <div class="rating-bars">
-            <div class="rating-row"><span>5 星</span><div class="bar"><i style="width:92%"></i></div><span>92%</span></div>
-            <div class="rating-row"><span>4 星</span><div class="bar"><i style="width:6%"></i></div><span>6%</span></div>
-            <div class="rating-row"><span>3 星</span><div class="bar"><i style="width:1.5%"></i></div><span>1.5%</span></div>
-            <div class="rating-row"><span>2 星</span><div class="bar"><i style="width:.5%"></i></div><span>0.5%</span></div>
-          </div>
-          <p class="summary-note">“小小的，但每天都想看一眼。”<br>—— 来自 12 位手作人的年度留言</p>
-        </div>
-        <div class="review-grid" id="reviewGrid"></div>
-      </div>
-    </div>
-  </section>
-
   <!-- ============ 服务保障 ============ -->
   <section class="service-band" id="service" aria-label="服务保障">
     <div class="container">
@@ -1572,24 +1537,6 @@ const HERO_SLIDES = [
     badge: 'MEMBER<small>满 99 减 20</small>',
     note: 'a little more joy',
     meta: [['每周三', '会员日'], ['满 199', '立减 50']]
-  }
-];
-
-const FEATURED_REVIEWS = [
-  {
-    id: 1, user: '软糖不加糖', avatar: '糖', color: 'blue', rating: 5, date: '2026-10-18', productId: 1,
-    text: '收到啦！小熊比图片还温柔，做工很细，包装也很用心。顺手带了一朵云，两个挂在一起太搭了，已经挂在通勤包上了～',
-    photos: [1, 2], followup: { date: '2026-10-29', text: '用了一周来追评：没有掉色也没有刮花，每天看到心情都很好。' }
-  },
-  {
-    id: 2, user: '今天也在手作', avatar: '作', color: 'peach', rating: 5, date: '2026-10-09', productId: 5,
-    text: '猫爪模具纹路很清晰，第一次做滴胶就完整脱模了！六只小爪子排排坐，太有成就感了。又顺手入了玫瑰模具，准备周末继续玩。',
-    photos: [5, 6], followup: { date: '2026-10-22', text: '又做了第二盘，还是一样好用，清洗也很方便。' }
-  },
-  {
-    id: 3, user: '橘子汽水', avatar: '橘', color: 'mint', rating: 5, date: '2026-09-27', productId: 4,
-    text: '郁金香挂件小小一只很精致，透明亚克力在阳光下特别好看。还带了星月款，送朋友当伴手礼刚刚好。',
-    photos: [4, 9], followup: { date: '2026-10-08', text: '朋友收到后很喜欢，已经回购了一束三只装。' }
   }
 ];
 
@@ -2074,12 +2021,6 @@ function maskPhone(phone) {
   const s = String(phone || '');
   return s.length >= 7 ? s.slice(0, 3) + '****' + s.slice(-4) : s;
 }
-function starIcons(rating) {
-  let html = '';
-  const whole = Math.round(rating);
-  for (let i = 0; i < 5; i++) html += `<svg class="icon ${i < whole ? 'fill' : ''}" aria-hidden="true"><use href="#i-star"></use></svg>`;
-  return html;
-}
 const TAG_CLASS = { '包邮': 'free', '新品': 'new', '热销': 'hot', '限定': 'limited', '人气': 'pop' };
 function tagHtml(tags) {
   return (tags || []).map(t => `<span class="tag ${TAG_CLASS[t] || ''}">${t}</span>`).join('');
@@ -2295,7 +2236,7 @@ function productCard(p) {
       <div class="card-cat">${CAT_MAP[p.cat].name}</div>
       <h3 class="card-title"><button class="title-btn" type="button" data-action="open-product" data-id="${p.id}">${p.name}</button></h3>
       <p class="card-sub">${p.desc}</p>
-      <div class="card-meta"><span>已售 ${fmtInt(p.sales)}</span><span class="rating-mini">${icon('star', 'fill')} ${p.rating.toFixed(1)}</span></div>
+      <div class="card-meta"><span>已售 ${fmtInt(p.sales)}</span></div>
       <div class="card-price-row"><span class="price"><span class="yen">¥</span>${money(p.price)}</span><span class="orig">¥${money(p.orig)}</span><span class="price-unit">${p.specs.length} 种规格</span></div>
       <div class="card-actions">
         <button class="btn btn-soft" type="button" data-action="add-cart" data-id="${p.id}">加入购物车</button>
@@ -2385,47 +2326,6 @@ function shuffleRec() {
   state.recOffset[state.recTab] = ((state.recOffset[state.recTab] || 0) + 4) % pool.length;
   renderRec();
   toast('换了一批，看看有没有新发现');
-}
-
-/* ============ Reviews ============ */
-function reviewsFor(p) {
-  const isMold = ['silicone', 'resin', 'diy'].includes(p.cat);
-  const sA = p.specs[0].name;
-  const sB = p.specs[p.specs.length - 1].name;
-  return [
-    {
-      user: '软糖不加糖', avatar: '糖', color: 'blue', rating: 5, date: '2026-10-18', spec: sA, productId: p.id,
-      text: isMold ? `第一次用就成功了！${p.name}的纹路很清晰，脱模也很完整，手残党也能做出像样的作品。` : `收到啦！${p.name}比图片还温柔，做工很细，包装也很用心，已经挂在包上了～`,
-      photos: [p.id],
-      followup: { date: '2026-10-29', text: isMold ? '又做了第二盘，还是一样好用，清洗也很方便。' : '用了一周来追评：没有掉色也没有刮花，每天看到心情都很好。' }
-    },
-    {
-      user: '今天也在手作', avatar: '作', color: 'peach', rating: 5, date: '2026-10-02', spec: sB, productId: p.id,
-      text: isMold ? '大小刚好，细节比想象中精致，做出来的成品直接被朋友要走了。' : '小小一只很精致，送朋友当伴手礼刚刚好，对方很喜欢。',
-      photos: [p.id], followup: null
-    }
-  ];
-}
-function reviewCard(r, fixedProductId, compact = false) {
-  const pid = fixedProductId || r.productId;
-  const p = PRODUCT_MAP[pid];
-  const photos = Array.isArray(r.photos) ? r.photos : [];
-  return `<article class="review-card ${compact ? 'pm-review' : ''}">
-    <div class="review-head">
-      <span class="avatar ${r.color || 'blue'}">${r.avatar || '满'}</span>
-      <div class="review-user"><b>${escapeHtml(r.user)}</b><div class="review-meta">${r.date} · 已购用户${r.spec ? ' · ' + escapeHtml(r.spec) : ''}</div></div>
-      <div class="review-stars stars" aria-label="${r.rating} 星评价">${starIcons(r.rating)}</div>
-    </div>
-    <p class="review-text">${escapeHtml(r.text)}</p>
-    ${photos.length ? `<div class="review-photos ${photos.length === 2 ? 'two' : ''}">${photos.map(id => `<div class="review-photo">${artFor(PRODUCT_MAP[id])}</div>`).join('')}</div>` : ''}
-    ${r.followup ? `<div class="review-followup"><b>追评</b>${r.followup.date} · ${escapeHtml(r.followup.text)}</div>` : ''}
-    ${p ? `<div class="review-product">${icon('bag')} 已购：${p.name}</div>` : ''}
-  </article>`;
-}
-function renderReviews() {
-  $('#reviewGrid').innerHTML = FEATURED_REVIEWS.map(r => reviewCard(r)).join('');
-  const total = PRODUCTS.reduce((sum, p) => sum + p.reviewCount, 0);
-  $('#reviewTotal').textContent = fmtInt(total);
 }
 
 /* ============ Flash sale & countdown ============ */
@@ -2622,9 +2522,7 @@ function renderProductModal(p) {
         <h2 class="pm-title" id="pmTitle">${p.name}</h2>
         <p class="pm-sub">${p.en}</p>
         <div class="pm-rating">
-          <span class="stars" aria-hidden="true">${starIcons(p.rating)}</span>
-          <span>${p.rating.toFixed(1)} 分</span><span>·</span><span>已售 ${fmtInt(p.sales)}</span><span>·</span>
-          <button type="button" class="link-like" data-action="scroll-pm-reviews">${p.reviewCount} 条评价</button>
+          <span>已售 ${fmtInt(p.sales)}</span>
         </div>
         <div class="pm-price-row">
           <span class="pm-price" id="pmPrice"><span class="yen">¥</span>${money(spec.price)}</span>
@@ -2672,10 +2570,6 @@ function renderProductModal(p) {
           <div class="detail-copy"><div class="eyebrow">DETAIL 02</div><h4>${CAT_DETAIL[p.cat].title}</h4><p>${CAT_DETAIL[p.cat].text}</p></div>
         </div>
       </div>
-    </div>
-    <div class="pm-section" id="pmReviews">
-      <h3 class="pm-section-title">用户评价 <small>${p.reviewCount} 条 · 好评率 98.6%</small><span class="line"></span></h3>
-      <div class="pm-review-list">${reviewsFor(p).map(r => reviewCard(r, p.id, true)).join('')}</div>
     </div>`;
 }
 function openProduct(id) {
@@ -3203,9 +3097,6 @@ function onDocumentClick(e) {
     case 'modal-qty-inc': changeModalQty(1); break;
     case 'modal-add-cart': modalAddToCart(); break;
     case 'modal-buy-now': modalBuyNow(); break;
-    case 'scroll-pm-reviews':
-      { const target = $('#pmReviews'); if (target) target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }); }
-      break;
     case 'toast': toast(el.dataset.msg || ''); break;
     default: break;
   }
@@ -3221,7 +3112,6 @@ function init() {
   renderFlash();
   renderShop();
   renderRec();
-  renderReviews();
   renderCart();
   updateAuthUI();
   updateCountdown();
