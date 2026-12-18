@@ -618,6 +618,7 @@ body.cart-open .cart-drawer { transform: none; visibility: visible; }
 .code-btn:disabled { opacity: .55; cursor: default; }
 .auth-error { display: none; padding: 7px 10px; margin-bottom: 10px; border-radius: 9px; background: #FFF0EE; color: #C45C52; font-size: 10.5px; }
 .auth-error.show { display: block; }
+.auth-tip { margin: 0 0 12px; padding: 8px 11px; border-radius: 10px; background: #F2F7FF; color: #4A6690; font-size: 10.5px; line-height: 1.65; }
 .btn-block { width: 100%; height: 44px; border-radius: 13px; margin-top: 3px; font-size: 13px; }
 .auth-note { margin-top: 11px; text-align: center; font-size: 10px; color: #9AA5B5; line-height: 1.7; }
 .auth-note b { color: var(--blue-700); font-weight: 700; cursor: pointer; }
@@ -974,6 +975,8 @@ body.cart-open .cart-drawer { transform: none; visibility: visible; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
+/* 后台新增商品上传的实拍图：铺满原插画容器 */
+.art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 </style>
 </head>
 <body id="top">
@@ -1981,8 +1984,11 @@ const ART = {
 };
 
 function artFor(p) {
+  if (p && p.image) {
+    return `<img class="art-img" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)} 商品图" loading="lazy" decoding="async">`;
+  }
   const u = 'x' + (++artSeq);
-  const [bg1, bg2] = p.bg;
+  const [bg1, bg2] = p.bg || ['#EEF4FC', '#FBFCFE'];
   const body = (ART[p.art] || ART.bear)(u);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 320" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${escapeHtml(p.name)} 商品插画">
     <defs>
@@ -2065,6 +2071,72 @@ function saveState() {
       member: state.member, user: state.user
     }));
   } catch (e) { /* ignore */ }
+  syncCartToServer();
+}
+
+/* ============ 后端接口 ============ */
+let cartSyncTimer = null;
+function syncCartToServer() {
+  if (cartSyncTimer) clearTimeout(cartSyncTimer);
+  cartSyncTimer = setTimeout(() => {
+    api('/api/cart', { method: 'PUT', body: { items: state.cart } }).catch(() => {});
+  }, 400);
+}
+
+async function api(pathname, opts = {}) {
+  const init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
+  if (opts.body !== undefined) {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(pathname, init);
+  let data = null;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok || !data || data.ok === false) {
+    throw new Error((data && data.error) || '服务暂时不可用（HTTP ' + res.status + '）');
+  }
+  return data;
+}
+
+function applyProducts(list) {
+  if (!Array.isArray(list) || !list.length) return false;
+  PRODUCTS.length = 0;
+  Object.keys(PRODUCT_MAP).forEach(k => delete PRODUCT_MAP[k]);
+  list.forEach(p => { PRODUCTS.push(p); PRODUCT_MAP[p.id] = p; });
+  return true;
+}
+
+async function bootstrapFromServer() {
+  try {
+    const [pd, cd, me] = await Promise.all([api('/api/products'), api('/api/cart'), api('/api/auth/me')]);
+    applyProducts(pd.products);
+    state.coupons = me.coupons || state.coupons;
+    // 以服务端会话为准：本机 localStorage 里残留的旧登录态（例如早期的手机号演示账号）要让位
+    state.user = me.user || null;
+    if (!state.user) state.orders = [];
+    saveState();
+    if (cd.items && cd.items.length) {
+      state.cart = cd.items;
+      saveState();
+    } else if (state.cart.length) {
+      syncCartToServer();
+    }
+    return true;
+  } catch (e) {
+    console.warn('后端未连接，暂用页面内置数据：', e.message);
+    return false;
+  }
+}
+
+async function refreshOrders() {
+  if (!state.user) { state.orders = []; saveState(); return; }
+  try {
+    const r = await api('/api/orders');
+    state.orders = (r.orders || []).map(o => ({
+      no: o.no, total: o.total, count: o.count, date: (o.createdAt || '').slice(0, 10)
+    })).slice(0, 20);
+    saveState();
+  } catch (e) { /* 保留本地记录 */ }
 }
 
 /* ============ Hero carousel ============ */
@@ -2237,7 +2309,7 @@ function productCard(p) {
       <h3 class="card-title"><button class="title-btn" type="button" data-action="open-product" data-id="${p.id}">${p.name}</button></h3>
       <p class="card-sub">${p.desc}</p>
       <div class="card-meta"><span>已售 ${fmtInt(p.sales)}</span></div>
-      <div class="card-price-row"><span class="price"><span class="yen">¥</span>${money(p.price)}</span><span class="orig">¥${money(p.orig)}</span><span class="price-unit">${p.specs.length} 种规格</span></div>
+      <div class="card-price-row"><span class="price"><span class="yen">¥</span>${money(p.price)}</span>${p.orig ? `<span class="orig">¥${money(p.orig)}</span>` : ''}<span class="price-unit">${p.specs.length} 种规格</span></div>
       <div class="card-actions">
         <button class="btn btn-soft" type="button" data-action="add-cart" data-id="${p.id}">加入购物车</button>
         <button class="btn btn-primary" type="button" data-action="open-product" data-id="${p.id}">立即购买</button>
@@ -2335,7 +2407,7 @@ function renderFlash() {
     const p = PRODUCT_MAP[f.id];
     return `<button class="flash-item" type="button" data-action="open-product" data-id="${p.id}" aria-label="查看 ${escapeHtml(p.name)}">
       <span class="flash-thumb">${artFor(p)}</span>
-      <span class="flash-info"><b>${p.name}</b><span><span class="fp">¥${money(p.price)}</span><span class="fo">¥${money(p.orig)}</span></span></span>
+      <span class="flash-info"><b>${p.name}</b><span><span class="fp">¥${money(p.price)}</span>${p.orig ? `<span class="fo">¥${money(p.orig)}</span>` : ''}</span></span>
     </button>`;
   }).join('');
 }
@@ -2434,6 +2506,12 @@ function renderCart() {
   syncCartBadge();
 }
 function addToCart(id, specIndex = 0, qty = 1, opts = {}) {
+  if (!state.user) {
+    if ($('#productModal').classList.contains('open')) closeProduct();
+    openAuth('login', { tip: '登录后才能把商品放进购物车、提交订单。没有账号？点上面的「注册」。' });
+    toast('请先注册并登录');
+    return false;
+  }
   const p = PRODUCT_MAP[id];
   if (!p) return false;
   const spec = p.specs[specIndex];
@@ -2504,7 +2582,7 @@ function updateScrollLock() {
 }
 
 /* ============ Product modal ============ */
-function origFor(p, price) { return Math.round(price * (p.orig / p.price) * 10) / 10; }
+function origFor(p, price) { return p.orig ? Math.round(price * (p.orig / p.price) * 10) / 10 : 0; }
 function renderProductModal(p) {
   const spec = p.specs[state.modal.spec];
   const orig = origFor(p, spec.price);
@@ -2526,8 +2604,8 @@ function renderProductModal(p) {
         </div>
         <div class="pm-price-row">
           <span class="pm-price" id="pmPrice"><span class="yen">¥</span>${money(spec.price)}</span>
-          <span class="pm-orig" id="pmOrig">¥${money(orig)}</span>
-          <span class="pm-save" id="pmSave">立省 ¥${money(Math.max(0, orig - spec.price))}</span>
+          <span class="pm-orig" id="pmOrig"${orig ? '' : ' hidden'}>${orig ? '¥' + money(orig) : ''}</span>
+          <span class="pm-save" id="pmSave"${orig ? '' : ' hidden'}>${orig ? '立省 ¥' + money(Math.max(0, orig - spec.price)) : ''}</span>
         </div>
         <p class="pm-desc">${p.desc}</p>
         <div class="pm-field">
@@ -2598,8 +2676,10 @@ function refreshProductModal() {
   const spec = p.specs[state.modal.spec];
   const orig = origFor(p, spec.price);
   $('#pmPrice').innerHTML = `<span class="yen">¥</span>${money(spec.price)}`;
-  $('#pmOrig').textContent = `¥${money(orig)}`;
-  $('#pmSave').textContent = `立省 ¥${money(Math.max(0, orig - spec.price))}`;
+  $('#pmOrig').textContent = orig ? `¥${money(orig)}` : '';
+  $('#pmOrig').hidden = !orig;
+  $('#pmSave').textContent = orig ? `立省 ¥${money(Math.max(0, orig - spec.price))}` : '';
+  $('#pmSave').hidden = !orig;
   $('#pmSpecLabel').textContent = spec.name;
   $$('#pmSpecs .spec-chip').forEach((btn, i) => {
     const on = i === state.modal.spec;
@@ -2644,9 +2724,15 @@ function modalAddToCart() {
 }
 function modalBuyNow() {
   if (!state.modal) return;
+  if (!state.user) { closeProduct(); requireLogin('登录后可直接下单。没有账号？点上面的「注册」，只需用户名和密码。'); return; }
   const ok = addToCart(state.modal.id, state.modal.spec, state.modal.qty, { toast: false });
   if (ok) { closeProduct(); openCart(); }
   else toast('已达到这个规格的库存上限');
+}
+function requireLogin(tip) {
+  if (state.user) return true;
+  openAuth('login', { tip: tip || '登录后才能下单。没有账号？点上面的「注册」，只需用户名和密码。' });
+  return false;
 }
 function toggleFav(id) {
   id = Number(id);
@@ -2695,7 +2781,6 @@ function closeGeneric() {
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
   updateScrollLock();
-  stopCodeTimer();
 }
 function openInfo(page) {
   const p = PAGES[page];
@@ -2703,88 +2788,86 @@ function openInfo(page) {
   openGeneric({ kicker: p.kicker, title: p.title, body: `<div class="modal-body">${p.html}</div>` });
 }
 
-/* ============ Auth ============ */
-let codeTimer = null;
-function stopCodeTimer() { if (codeTimer) { clearInterval(codeTimer); codeTimer = null; } }
+/* ============ Auth（用户名 + 密码） ============ */
 function authError(msg) {
   const el = $('#authError');
   if (el) { el.textContent = msg; el.classList.add('show'); }
 }
-function maskForDisplay(phone) {
-  const s = String(phone || '');
-  return s.length === 11 ? s.slice(0, 3) + '****' + s.slice(-4) : s;
-}
-function openAuth(tab = 'login') {
-  stopCodeTimer();
+function openAuth(tab = 'login', opts = {}) {
   state.authTab = tab;
   const isLogin = tab === 'login';
+  const tip = opts.tip || '';
   openGeneric({
-    kicker: 'WELCOME TO XBAOS', title: isLogin ? '欢迎回来' : '加入小满',
-    sub: isLogin ? '登录后同步你的购物车、优惠券与收藏。' : '注册即成为小满会员，首单立减 ¥10。',
+    kicker: 'WELCOME TO XBAOS', title: isLogin ? '登录' : '注册',
+    sub: isLogin ? '登录后才能加入购物车、提交订单。' : '注册只要一个用户名和密码，不用手机号。',
     body: `
       <div class="auth-tabs" role="tablist" aria-label="登录或注册">
         <button class="auth-tab ${isLogin ? 'active' : ''}" type="button" role="tab" aria-selected="${isLogin}" data-action="auth-tab" data-tab="login">登录</button>
         <button class="auth-tab ${!isLogin ? 'active' : ''}" type="button" role="tab" aria-selected="${!isLogin}" data-action="auth-tab" data-tab="register">注册</button>
       </div>
+      ${tip ? `<p class="auth-tip">${escapeHtml(tip)}</p>` : ''}
       <form id="authForm" data-tab="${tab}" novalidate>
         <div class="auth-error" id="authError"></div>
-        <div class="field"><label for="authPhone">手机号</label><input class="input" id="authPhone" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入 11 位手机号" autocomplete="tel"></div>
-        <div class="field"><label for="authCode">验证码</label><div class="code-row"><input class="input" id="authCode" inputmode="numeric" maxlength="6" placeholder="请输入验证码" autocomplete="one-time-code"><button class="code-btn" type="button" data-action="send-code" id="sendCodeBtn">获取验证码</button></div></div>
+        <div class="field"><label for="authUser">用户名</label><input class="input" id="authUser" maxlength="20" placeholder="${isLogin ? '请输入用户名' : '3–20 位，字母 / 数字 / 下划线 / 中文'}" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+        <div class="field"><label for="authPwd">密码</label><input class="input" id="authPwd" type="password" maxlength="32" placeholder="${isLogin ? '请输入密码' : '至少 6 位，且必须含字母'}" autocomplete="${isLogin ? 'current-password' : 'new-password'}"></div>
+        ${isLogin ? '' : `<div class="field"><label for="authPwd2">确认密码</label><input class="input" id="authPwd2" type="password" maxlength="32" placeholder="再输入一次密码" autocomplete="new-password"></div>`}
         <button class="btn btn-primary btn-block" type="submit">${isLogin ? '登录' : '注册并登录'}</button>
       </form>
-      <div class="auth-divider">或</div>
-      <button class="auth-demo" type="button" data-action="demo-login">演示账号一键登录</button>
-      <p class="auth-note">登录即代表同意 <b data-action="open-info" data-page="terms">用户协议</b> 与 <b data-action="open-info" data-page="privacy">隐私协议</b><br>演示环境：手机号可输入任意 11 位数字，验证码 123456</p>`
+      <p class="auth-note">${isLogin ? '还没有账号？切到上面的「注册」，只需用户名和密码。' : '注册即成为小满会员，自动送一张 ¥10 新人券。'}<br>登录即代表同意 <b data-action="open-info" data-page="terms">用户协议</b> 与 <b data-action="open-info" data-page="privacy">隐私协议</b></p>`
   });
-  setTimeout(() => { const phone = $('#authPhone'); if (phone) phone.focus({ preventScroll: true }); }, 140);
+  setTimeout(() => { const el = $('#authUser'); if (el) el.focus({ preventScroll: true }); }, 140);
 }
-function sendCode() {
-  const phoneInput = $('#authPhone');
-  const phone = (phoneInput ? phoneInput.value : '').replace(/\s/g, '');
-  if (!/^1[3-9]\d{9}$/.test(phone)) { authError('请先输入正确的 11 位手机号'); if (phoneInput) phoneInput.focus(); return; }
-  const err = $('#authError'); if (err) err.classList.remove('show');
-  const btn = $('#sendCodeBtn');
-  if (!btn) return;
-  stopCodeTimer();
-  let left = 60;
-  btn.disabled = true;
-  btn.textContent = `${left}s 后重发`;
-  codeTimer = setInterval(() => {
-    left -= 1;
-    if (left <= 0) {
-      stopCodeTimer();
-      btn.disabled = false;
-      btn.textContent = '获取验证码';
-    } else {
-      btn.textContent = `${left}s 后重发`;
-    }
-  }, 1000);
-  toast('验证码已发送（演示环境请输入 123456）');
-}
-function loginSuccess(phone, isRegister = false) {
-  state.user = { name: '小满同学', short: '小满', phone: phone || '13800132026' };
+function loginSuccess(user, isRegister = false) {
+  state.user = user;
   saveState();
   updateAuthUI();
+  refreshOrders();
   closeGeneric();
-  toast(isRegister ? '注册成功，欢迎加入小满' : '欢迎回来，小满同学');
+  toast(isRegister ? '注册成功，欢迎加入小满' : '欢迎回来，' + (user.username || user.short || '小满同学'));
+  // 登录前想买的东西：回到购物车继续
+  if (state.cart.length) openCart();
 }
-function handleAuthSubmit() {
+async function handleAuthSubmit() {
   const form = $('#authForm');
   if (!form) return;
-  const phoneInput = $('#authPhone');
-  const codeInput = $('#authCode');
-  const phone = (phoneInput ? phoneInput.value : '').replace(/\s/g, '');
-  const code = (codeInput ? codeInput.value : '').trim();
-  if (!/^1[3-9]\d{9}$/.test(phone)) { authError('请输入正确的 11 位手机号'); if (phoneInput) phoneInput.focus(); return; }
-  if (!/^\d{4,6}$/.test(code)) { authError('请输入验证码（演示环境可输入 123456）'); if (codeInput) codeInput.focus(); return; }
-  const isRegister = form.dataset.tab === 'register';
-  loginSuccess(phone, isRegister);
+  const isLogin = form.dataset.tab === 'login';
+  const uEl = $('#authUser');
+  const pEl = $('#authPwd');
+  const p2El = $('#authPwd2');
+  const username = (uEl ? uEl.value : '').trim();
+  const password = pEl ? pEl.value : '';
+  if (!/^[A-Za-z0-9_\u4e00-\u9fa5-]{3,20}$/.test(username)) {
+    authError('用户名需 3–20 位，可用字母、数字、下划线、中文或连字符');
+    if (uEl) uEl.focus();
+    return;
+  }
+  if (password.length < 6) { authError('密码至少 6 位'); if (pEl) pEl.focus(); return; }
+  if (!/[A-Za-z]/.test(password)) { authError('密码必须至少包含一个字母'); if (pEl) pEl.focus(); return; }
+  if (!isLogin) {
+    const p2 = p2El ? p2El.value : '';
+    if (password !== p2) { authError('两次输入的密码不一致'); if (p2El) p2El.focus(); return; }
+  }
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) { submit.dataset.label = submit.textContent; submit.disabled = true; submit.textContent = '处理中…'; }
+  try {
+    const r = await api(isLogin ? '/api/auth/login' : '/api/auth/register', {
+      method: 'POST',
+      body: { username, password }
+    });
+    if (Array.isArray(r.coupons)) state.coupons = r.coupons;
+    if (Array.isArray(r.cart) && r.cart.length) state.cart = r.cart;
+    loginSuccess(r.user, !isLogin);
+    renderCart();
+  } catch (e) {
+    authError(e.message);
+    if (submit) { submit.disabled = false; if (submit.dataset.label) submit.textContent = submit.dataset.label; }
+  }
 }
-function demoLogin() {
-  loginSuccess('13800132026', false);
-}
-function logout() {
+async function logout() {
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* 忽略网络错误 */ }
   state.user = null;
+  state.orders = [];
+  state.coupons = [];
   saveState();
   updateAuthUI();
   closeGeneric();
@@ -2792,39 +2875,48 @@ function logout() {
 }
 function updateAuthUI() {
   const label = $('#loginLabel');
-  if (label) label.textContent = state.user ? 'Hi, ' + (state.user.short || '小满') : '登录 / 注册';
+  if (label) label.textContent = state.user ? 'Hi, ' + (state.user.username || '小满') : '登录 / 注册';
   const btn = label ? label.closest('.nav-link') : null;
   if (btn) btn.setAttribute('aria-label', state.user ? '个人中心，已登录' : '登录或注册');
 }
 
 /* ============ Account ============ */
-function openAccount() {
+async function openAccount() {
   if (!state.user) {
     openGeneric({
       kicker: 'MY XBAOS', title: '个人中心',
       sub: '登录后查看你的订单、优惠券与收藏。',
-      body: `<div class="service-intro"><span class="service-avatar">${icon('user')}</span><div><b>还没有登录</b><p>登录后同步购物车与会员权益</p></div></div>
-        <button class="btn btn-primary btn-block" type="button" data-action="open-login">登录 / 注册</button>
-        <p class="auth-note">首次登录即注册 · 演示环境无需真实手机号</p>`
+      body: `<div class="service-intro"><span class="service-avatar">${icon('user')}</span><div><b>还没有登录</b><p>登录后才能加购物车与下单</p></div></div>
+        <button class="btn btn-primary btn-block" type="button" data-action="open-login">登录</button>
+        <button class="btn btn-ghost btn-block" type="button" data-action="open-register" style="margin-top:8px">注册新账号</button>
+        <p class="auth-note">注册只需用户名 + 密码，不用手机号和验证码</p>`
     });
     return;
   }
+  await refreshOrders();
   const u = state.user;
+  const ordersHtml = state.orders.length
+    ? state.orders.slice(0, 6).map(o => `<div class="summary-line"><span>${escapeHtml(o.no)}</span><span>${escapeHtml(o.date)} · ¥${money(o.total)} · ${o.count} 件</span></div>`).join('')
+    : `<p class="auth-note">还没有订单，去挑一件喜欢的小物吧。</p>`;
   openGeneric({
     kicker: 'MY XBAOS', title: '个人中心',
-    body: `<div class="member-hero"><small>XBAOS MEMBER</small><h4>Hi，${escapeHtml(u.short || '小满')}</h4><p>${maskPhone(u.phone)} · ${state.member ? '小满会员 · 积分 1.5×' : '普通会员 · 全场包邮'}</p></div>
+    body: `<div class="member-hero"><small>XBAOS MEMBER</small><h4>Hi，${escapeHtml(u.username || u.short || '小满')}</h4><p>用户名 ${escapeHtml(u.username || '-')} · ${state.member ? '小满会员 · 积分 1.5×' : '普通会员 · 全场包邮'}</p></div>
       <div class="member-benefits">
         <div class="member-benefit"><b>${state.orders.length}</b><span>历史订单</span></div>
         <div class="member-benefit"><b>${state.coupons.length}</b><span>已领优惠券</span></div>
         <div class="member-benefit"><b>${state.favs.length}</b><span>收藏的小物</span></div>
         <div class="member-benefit"><b>${520 + state.orders.length * 20}</b><span>会员积分</span></div>
       </div>
+      <div class="checkout-summary">
+        <div class="summary-line"><span><b>我的订单</b></span><span>最近 6 笔</span></div>
+        ${ordersHtml}
+      </div>
       <div class="account-actions">
         <button class="btn btn-soft" type="button" data-action="open-coupons">我的优惠券</button>
         <button class="btn btn-ghost" type="button" data-action="open-info" data-page="help">订单帮助</button>
       </div>
       <button class="btn btn-ghost btn-block" type="button" data-action="logout">退出登录</button>
-      <p class="auth-note">已登录 · ${escapeHtml(u.name || '小满同学')}</p>`
+      <p class="auth-note">已登录 · ${escapeHtml(u.username || '小满同学')}</p>`
   });
 }
 
@@ -2842,17 +2934,28 @@ function openCoupons() {
     kicker: 'COUPONS', title: '领券中心',
     body: `<p class="modal-sub">把喜欢带回家，先把小确幸领走。结算时系统会自动使用最优惠的一张已领券。</p>
       <div class="coupon-list">${list}</div>
-      <p class="coupon-note">每张优惠券限领一次，可与满减同享。演示环境领取后，在购物车结算时会自动抵扣。</p>`
+      <p class="coupon-note">每张优惠券限领一次，可与满减同享。领取记录保存在服务端，结算时自动使用最优惠的一张。</p>`
   });
 }
-function claimCoupon(id) {
+async function claimCoupon(id) {
   if (state.coupons.includes(id)) return;
   const c = COUPONS.find(x => x.id === id);
   if (!c) return;
-  state.coupons.push(id);
-  saveState();
-  toast(`已领取「${c.title}」`);
-  openCoupons();
+  if (!state.user) {
+    closeGeneric();
+    openAuth('login');
+    toast('登录后即可领券，领到的券会存到你的账户');
+    return;
+  }
+  try {
+    const r = await api('/api/coupons/' + encodeURIComponent(id) + '/claim', { method: 'POST' });
+    state.coupons = r.coupons || state.coupons;
+    saveState();
+    toast(r.already ? '这张券已经在你的券包里了' : `已领取「${c.title}」`);
+    openCoupons();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 function openMember() {
   const joined = state.member;
@@ -2930,7 +3033,11 @@ function openService() {
 }
 
 /* ============ Checkout ============ */
+function savedReceiver() {
+  try { return JSON.parse(localStorage.getItem('xbaos_receiver') || '{}') || {}; } catch (e) { return {}; }
+}
 function openCheckout() {
+  if (!requireLogin('登录后才能提交订单。没有账号？点上面的「注册」，只需用户名和密码。')) { closeCart(); return; }
   const d = cartDetails();
   if (!d.items.length) { toast('购物车还是空的，先去挑点喜欢的吧'); return; }
   const rows = d.items.map(it => `<div class="checkout-item">
@@ -2938,47 +3045,68 @@ function openCheckout() {
       <div class="ci-main"><div class="ci-name">${it.p.name}</div><div class="ci-spec">${it.specData.name} · ×${it.qty}</div></div>
       <div class="ci-price">¥${money(it.line)}</div>
     </div>`).join('');
-  const body = `<p class="modal-sub">确认一下你的订单，演示环境不会产生真实扣款。</p>
+  const saved = savedReceiver();
+  const u = state.user || {};
+  const name = saved.name || u.name || '';
+  const phone = saved.phone || (/^\d{11}$/.test(String(u.phone || '')) ? u.phone : '');
+  const address = saved.address || '';
+  const body = `<p class="modal-sub">确认一下收货信息，提交后由服务端生成订单、扣减库存。</p>
     <div class="checkout-list">${rows}</div>
+    <div class="field"><label for="ckName">收货人</label><input class="input" id="ckName" maxlength="20" placeholder="请填写收货人姓名" value="${escapeHtml(name)}"></div>
+    <div class="field"><label for="ckPhone">手机号</label><input class="input" id="ckPhone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号" value="${escapeHtml(phone)}"></div>
+    <div class="field"><label for="ckAddr">收货地址</label><input class="input" id="ckAddr" maxlength="100" placeholder="省 / 市 / 区 + 详细地址" value="${escapeHtml(address)}"></div>
     <div class="checkout-summary">
       <div class="summary-line"><span>商品小计</span><span>¥${money(d.subtotal)}</span></div>
       ${d.fullOff ? `<div class="summary-line"><span>满减优惠</span><span class="minus">- ¥${money(d.fullOff)}</span></div>` : ''}
       ${d.couponOff ? `<div class="summary-line"><span>优惠券 · ${d.coupon.title}</span><span class="minus">- ¥${money(d.couponOff)}</span></div>` : ''}
       <div class="summary-line"><span>运费</span><span>${d.shipping ? '¥' + money(d.shipping) : '包邮'}</span></div>
       <div class="checkout-total"><span>应付合计</span><b><span class="yen">¥</span>${money(d.total)}</b></div>
-      <button class="btn btn-primary btn-block" type="button" data-action="pay">确认支付 ¥${money(d.total)}</button>
+      <button class="btn btn-primary btn-block" type="button" data-action="pay">立即付款 ¥${money(d.total)}</button>
     </div>
-    <p class="auth-note">支付即表示同意 <b data-action="open-info" data-page="terms">用户协议</b> 与 <b data-action="open-info" data-page="privacy">隐私协议</b> · 演示环境不扣款</p>`;
+    <p class="auth-note">点「立即付款」跳到微信支付界面（演示页，未接入真实商户，不会扣款）<br>提交即表示同意 <b data-action="open-info" data-page="terms">用户协议</b> 与 <b data-action="open-info" data-page="privacy">隐私协议</b></p>`;
   openGeneric({ kicker: 'CHECKOUT', title: '确认订单', body, wide: true });
 }
-function payOrder() {
+async function payOrder() {
   const d = cartDetails();
   if (!d.items.length) { toast('订单已失效，请重新选择商品'); closeGeneric(); return; }
-  const now = new Date();
-  const order = {
-    no: 'XB' + now.getFullYear() + String(Date.now()).slice(-8),
-    total: d.total, count: d.count, date: now.toISOString().slice(0, 10),
-    items: d.items.map(it => ({ name: it.p.name, spec: it.specData.name, qty: it.qty }))
-  };
-  state.orders = [order, ...state.orders].slice(0, 20);
-  state.cart = [];
-  saveState();
-  renderCart();
-  closeCart();
-  const panel = $('#genericPanel');
-  panel.classList.remove('wide');
-  $('#genericContent').innerHTML = `<div class="checkout-success">
-    <div class="ok">${icon('check')}</div>
-    <div class="modal-kicker">ORDER CONFIRMED</div>
-    <h2 class="modal-title" id="genericTitle">支付成功</h2>
-    <p>谢谢你把喜欢带回家，我们会尽快为你打包发出。</p>
-    <span class="order-no">订单号 ${order.no}</span>
-    <button class="btn btn-primary btn-block" type="button" data-action="close-generic">继续逛逛</button>
-  </div>`;
-  const modal = $('#genericModal');
-  modal.classList.add('open');
-  modal.setAttribute('aria-hidden', 'false');
-  updateScrollLock();
+  const name = ($('#ckName') ? $('#ckName').value : '').trim();
+  const phone = ($('#ckPhone') ? $('#ckPhone').value : '').replace(/\s/g, '');
+  const address = ($('#ckAddr') ? $('#ckAddr').value : '').trim();
+  if (name.length < 2) { toast('请填写收货人姓名'); if ($('#ckName')) $('#ckName').focus(); return; }
+  if (!/^1[3-9]\d{9}$/.test(phone)) { toast('请填写正确的收货手机号'); if ($('#ckPhone')) $('#ckPhone').focus(); return; }
+  if (address.length < 6) { toast('请填写完整的收货地址'); if ($('#ckAddr')) $('#ckAddr').focus(); return; }
+
+  const btn = document.querySelector('[data-action="pay"]');
+  if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+  try {
+    const r = await api('/api/orders', {
+      method: 'POST',
+      body: {
+        items: state.cart.map(it => ({ id: it.id, spec: it.spec, qty: it.qty })),
+        receiver: { name, phone, address }
+      }
+    });
+    const order = r.order;
+    localStorage.setItem('xbaos_receiver', JSON.stringify({ name, phone, address }));
+    state.orders = [{ no: order.no, total: order.total, count: order.count, date: (order.createdAt || '').slice(0, 10) }, ...state.orders].slice(0, 20);
+    state.cart = [];
+    saveState();
+    renderCart();
+    closeCart();
+
+    // 服务端库存已变化，刷新商品数据；随后跳转微信支付界面（演示）
+    api('/api/products').then(pd => {
+      applyProducts(pd.products);
+      renderShop();
+      renderRec();
+      renderFlash();
+    }).catch(() => {});
+    if (state.user) refreshOrders();
+    window.location.href = '/pay?no=' + encodeURIComponent(order.no);
+  } catch (e) {
+    toast(e.message);
+    if (btn) { btn.disabled = false; btn.textContent = `立即付款 ¥${money(d.total)}`; }
+  }
 }
 
 /* ============ Toast / scrolling ============ */
@@ -3061,6 +3189,7 @@ function onDocumentClick(e) {
     case 'pay': payOrder(); break;
     case 'toggle-fav': toggleFav(id); break;
     case 'open-login': if (state.user) openAccount(); else openAuth('login'); break;
+    case 'open-register': openAuth('register'); break;
     case 'open-account': openAccount(); break;
     case 'open-service': openService(); break;
     case 'open-coupons': openCoupons(); break;
@@ -3072,8 +3201,6 @@ function onDocumentClick(e) {
     case 'join-member': joinMember(); break;
     case 'join-group': joinGroup(id); break;
     case 'auth-tab': openAuth(el.dataset.tab); break;
-    case 'send-code': sendCode(); break;
-    case 'demo-login': demoLogin(); break;
     case 'logout': logout(); break;
     case 'sort': sortBy(el.dataset.sort); break;
     case 'rec-tab': state.recTab = el.dataset.rec; renderRec(); break;
@@ -3103,8 +3230,9 @@ function onDocumentClick(e) {
 }
 
 /* ============ Init ============ */
-function init() {
+async function init() {
   loadState();
+  await bootstrapFromServer();
   renderHero();
   renderCategoryTiles();
   renderFilterList();
@@ -3114,6 +3242,7 @@ function init() {
   renderRec();
   renderCart();
   updateAuthUI();
+  if (state.user) refreshOrders();
   updateCountdown();
   setInterval(updateCountdown, 1000);
   updateScrollUI();
